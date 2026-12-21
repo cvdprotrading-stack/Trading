@@ -61,31 +61,25 @@ USING THE APP
                           the X in its header closes it too. Click a row to select,
                           double-click to rename, eye = hide, padlock = lock, bin = delete.
 
-CREATE BOX (alert box)
+CREATE BOX
   1. Click the "Create Box" tool (box with a plus, after the Volume Profile tool). A window opens:
        Box high value / Box low value   the price range of the box
-       Alerts                           tick it to get an alert when price breaks out of the box
   2. Press OK, then CLICK THE START CANDLE on the chart. The candle under the mouse is highlighted;
      the box starts at the left side of that candle and runs to the right. (Esc cancels.)
-  Move / resize it like any box; right-click it > "Edit high / low / alerts..." to change the values.
-  Alert rule: it fires when price goes from INSIDE the box to OUTSIDE (above the high or below
-  the low) AND the last closed candle closed inside the box (the candle must be at or after the
-  start candle). If the last closed candle closed outside, the move is not counted as a break.
-  After it fires it re-arms when a new candle has closed inside the box again.
-  When an alert fires: the box frame glows (pulsing orange) until you click the box, three alert
-  sounds play, a message shows in the status line at the top, and if the box was hidden it is
-  shown again automatically.
+  Move / resize it like any box; right-click it > "Edit high / low..." to change the values.
+  A Create Box does not trigger anything: no glow, sound or message when price leaves the box.
+  Its only job is the "Possible breaks" filter below.
 
 POSSIBLE BREAKS (Object Tree)
   The Object Tree has a tick box called "Possible breaks". While it is ticked, the app looks at the
-  live bar and keeps only the alert boxes (alerts ON) that could still break right now:
-    - shown   : the live bar is inside the box's time span, the last closed candle closed inside the
-                box, and the box can still fire in this bar.
-    - hidden  : boxes that could not break (last closed candle outside, box already fired in this
-                live bar, box ended before the live bar). Their rows are dimmed in the tree.
+  live bar and keeps only the Create Box boxes that could still break right now:
+    - shown   : the live bar is inside the box's time span, and the last closed candle closed inside
+                the box.
+    - hidden  : boxes that could not break (last closed candle outside, or the box ended before the
+                live bar). Their rows are dimmed in the tree.
   It updates by itself on every tick and when a new candle opens, so boxes hide and show on their
-  own. The number next to the tick box is how many boxes could break now. A box that has just
-  fired (glowing) is never hidden. Boxes with alerts OFF and other drawings are not touched.
+  own. The number next to the tick box is how many boxes could break now.
+  Plain rectangles and other drawings are not touched.
   Untick it and every box goes back to the way you had it (your own eye / hide settings).
 
 SHORTCUTS

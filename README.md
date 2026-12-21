@@ -12,15 +12,15 @@ fed live candles by an MT5 Expert Advisor over a local TCP socket.
 ```
 MT5Chart_Kit/
   MT5Chart.exe        Prebuilt app (Windows, double-click to run)
-  MT5Chart.cs         Full source — single-file WinForms app (~1,940 lines)
+  MT5Chart.cs         Full source — single-file WinForms app (~1,840 lines)
   build.bat           Rebuilds MT5Chart.exe with csc.exe from .NET Framework 4
-  README.txt          Original kit readme: full usage, tools, shortcuts, alert boxes
+  README.txt          Original kit readme: full usage, tools, shortcuts, Create Box boxes
   MT5/
     ChartFeed.mq5     EA (v1.20) that streams candles to the app
 ```
 
 Start with [`MT5Chart_Kit/README.txt`](MT5Chart_Kit/README.txt) for setup and
-using the app (drawing tools, volume profile, Create Box alerts, Possible
+using the app (drawing tools, volume profile, Create Box, Possible
 breaks, Object Tree, shortcuts, troubleshooting).
 
 ## Quick start (Windows)
@@ -65,11 +65,15 @@ If Windows SmartScreen warns about the bundled exe, either unblock the file
   no external URLs, no process spawning, no registry access, network bound
   to loopback only, file writes limited to the paths above.
 - Bundled `MT5Chart.exe` is a .NET (WinForms) binary whose UI strings match
-  the shipped source (e.g. “Waiting for EA…”, “Create Box”, “Possible breaks”).
+  the source as delivered (e.g. “Waiting for EA…”, “Create Box”, “Possible breaks”).
+  Note: the trigger (alert firing) was later removed from the source — the bundled
+  exe predates that change, so rebuild with `build.bat` to get current behavior.
+  Old `drawings.txt` files still load; boxes saved with alerts off now simply take
+  part in Possible breaks like every Create Box.
 - SHA-256:
   - zip: `18e5b6e62c8a02187e33d393903d4f9fdee947284a3cd9c2fe4a32afa91ab72a`
   - `MT5Chart.exe`: `2bd4845b6fcc582a9d0403f051f9565b5153e9c429ee0f7e0f48ad63066b5f00`
-  - `MT5Chart.cs`: `dd17403a8c622f7b1b40b40228dbd25bea731cae2422f11b5ad0849aac3c8d74`
+  - `MT5Chart.cs`: `e1ea154a22d25f040862c9c5f212d72b9b2f4e5fa1c0b699ce89b71ff72368ff`
 
 Note: this is a Windows-only WinForms + MT5 project, so it cannot be built or
 run in a Linux sandbox — build/verify on Windows with `build.bat` and MT5.

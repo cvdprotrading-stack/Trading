@@ -85,17 +85,14 @@ class Drawing
     public bool Right;                                   // histogram on the right side of the range
     public Color UpCol = Color.FromArgb(150, 41, 98, 255), DnCol = Color.FromArgb(150, 251, 192, 45);
     public bool Hidden, Locked, ExtL, ExtR;              // ExtL / ExtR: box extends to the left / right
-    public bool IsAlertBox, BoxAlert;                    // 'Create Box' tool: box with a break-out alert
-    public bool Glow, Armed = true;                      // glow = alert fired (until acknowledged); armed = may fire again
-    public int PrevIn = -1;                              // was price inside the box on the previous tick (-1 unknown)
-    public bool PossibleNow;                             // could this alert box still break at the live bar?
-    public double FiredBarT;
+    public bool IsAlertBox;                              // 'Create Box' tool: a possible-break box (no triggering)
+    public bool PossibleNow;                             // could this box still break at the live bar?
     public bool TwoPoint { get { return Kind == "trend" || Kind == "ray" || Kind == "rect" || Kind == "fib" || Kind == "vp"; } }
     public string Name
     {
         get
         {
-            if (IsAlertBox) return (Title.Length > 0 ? Title : "Alert Box") + (BoxAlert ? "  (alerts on)" : "");
+            if (IsAlertBox) return Title.Length > 0 ? Title : "Create Box";
             if (Kind != "text" && Title.Length > 0) return Title;
             switch (Kind)
             {
@@ -132,7 +129,6 @@ class ChartView : Control
     public bool Magnet, AutoY = true, Dirty, ShowGrid = true, OffsetKnown;
     public TimeZoneInfo Tz;                      // null = show broker (server) time
     public event Action Changed, ToolChanged;
-    public event Action<string> Notify;           // raised when an alert box fires
     public bool PossibleOnly;                     // 'Possible breaks' option in the Object Tree
     public event Action<string> SendCmd;
     public double TickSize;
@@ -169,10 +165,6 @@ class ChartView : Control
         ShowGrid = Cfg.Get("grid", "1") == "1";
         PossibleOnly = Cfg.Get("possible", "0") == "1";
         ApplyColors();
-        System.Windows.Forms.Timer glowTimer = new System.Windows.Forms.Timer();      // repaint while an alert box is glowing
-        glowTimer.Interval = 60;
-        glowTimer.Tick += delegate { foreach (Drawing gd in Draw) if (gd.Glow) { Invalidate(); break; } };
-        glowTimer.Start();
         try
         {
             if (File.Exists(SavePath))
@@ -226,7 +218,7 @@ class ChartView : Control
             d.T2.ToString("R", Inv), d.P2.ToString("R", Inv), d.Col.ToArgb().ToString(Inv), d.Hidden ? "1" : "0",
             d.Locked ? "1" : "0", d.Text.Replace("|", "/").Replace("\n", " "),
             d.FillCol.ToArgb().ToString(Inv), d.TextCol.ToArgb().ToString(Inv), d.Title.Replace("|", "/").Replace("\n", " "),
-            d.Rows.ToString(Inv), d.WidthPct.ToString(Inv), d.Right ? "1" : "0", d.UpCol.ToArgb().ToString(Inv), d.DnCol.ToArgb().ToString(Inv), d.ExtL ? "1" : "0", d.ExtR ? "1" : "0", d.IsAlertBox ? "1" : "0", d.BoxAlert ? "1" : "0" });
+            d.Rows.ToString(Inv), d.WidthPct.ToString(Inv), d.Right ? "1" : "0", d.UpCol.ToArgb().ToString(Inv), d.DnCol.ToArgb().ToString(Inv), d.ExtL ? "1" : "0", d.ExtR ? "1" : "0", d.IsAlertBox ? "1" : "0" });
     }
 
     static Drawing Des(string s)
@@ -251,7 +243,7 @@ class ChartView : Control
             }
             if (p.Length > 18) d.ExtL = p[18] == "1";
             if (p.Length > 19) d.ExtR = p[19] == "1";
-            if (p.Length > 21) { d.IsAlertBox = p[20] == "1"; d.BoxAlert = p[21] == "1"; }
+            if (p.Length > 20) d.IsAlertBox = p[20] == "1";   // older files carry a trailing alerts flag at [21], ignored
             return d;
         }
         catch { return null; }
@@ -290,12 +282,11 @@ class ChartView : Control
     public void Remove(Drawing d) { Push(); Draw.Remove(d); if (Sel == d) Sel = null; Commit(); }
     public bool IsHidden(Drawing d)
     {
-        if (d.Glow) return false;                                              // a fired box always stays visible
-        if (PossibleOnly && d.IsAlertBox && d.BoxAlert) return !d.PossibleNow;  // 'Possible breaks' controls these boxes
+        if (PossibleOnly && d.IsAlertBox) return !d.PossibleNow;  // 'Possible breaks' controls these boxes
         return d.Hidden;
     }
 
-    public void Choose(Drawing d) { Sel = d; if (d != null) d.Glow = false; if (Changed != null) Changed(); Invalidate(); }
+    public void Choose(Drawing d) { Sel = d; if (Changed != null) Changed(); Invalidate(); }
 
     public void Rename(Drawing d)
     {
@@ -639,10 +630,6 @@ class ChartView : Control
                             else g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
                             if (d.Title.Length > 0)
                                 using (SolidBrush tb = new SolidBrush(d.TextCol)) g.DrawString(d.Title, textFont, tb, d.ExtL ? 5f : r.X + 5, r.Y + 3);
-                            if (d.IsAlertBox)
-                                TextRenderer.DrawText(g, d.BoxAlert ? "ALERT ON" : "ALERT OFF", font, new Point((int)(d.ExtL ? 5f : r.X + 5), (int)r.Y + (d.Title.Length > 0 ? 21 : 4)),
-                                    d.BoxAlert ? Color.FromArgb(255, 183, 77) : Color.FromArgb(120, 123, 134));
-                            if (d.Glow) GlowFrame(g, r, d.ExtL, d.ExtR);
                             break;
                         }
                     case "vp":
@@ -828,27 +815,23 @@ class ChartView : Control
         }
     }
 
-    // ---------- Create Box: a box with a break-out alert ----------
+    // ---------- Create Box: a possible-break box ----------
     static bool TryNum(string s, out double v) { return double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, Inv, out v); }
 
-    bool AskBox(string title, double defHi, double defLo, bool defAlert, out double hi, out double lo, out bool alert)
+    bool AskBox(string title, double defHi, double defLo, out double hi, out double lo)
     {
-        hi = defHi; lo = defLo; alert = defAlert;
+        hi = defHi; lo = defLo;
         string fmt = "F" + Digits;
         using (Form f = new Form())
         {
             f.Text = title; f.FormBorderStyle = FormBorderStyle.FixedDialog; f.StartPosition = FormStartPosition.CenterParent;
-            f.MaximizeBox = false; f.MinimizeBox = false; f.ClientSize = new Size(340, 236);
+            f.MaximizeBox = false; f.MinimizeBox = false; f.ClientSize = new Size(340, 170);
             Label l1 = new Label(); l1.Text = "Box high value"; l1.SetBounds(16, 14, 220, 18);
             TextBox t1 = new TextBox(); t1.SetBounds(16, 34, 308, 24); t1.Text = defHi.ToString(fmt, Inv);
             Label l2 = new Label(); l2.Text = "Box low value"; l2.SetBounds(16, 68, 220, 18);
             TextBox t2 = new TextBox(); t2.SetBounds(16, 88, 308, 24); t2.Text = defLo.ToString(fmt, Inv);
-            CheckBox cb = new CheckBox(); cb.Text = "Alerts"; cb.Checked = defAlert; cb.SetBounds(16, 124, 200, 22);
-            Label note = new Label();
-            note.Text = "Alert when price breaks out of the box (from inside to outside). The last closed candle must have closed inside the box - otherwise it is not counted as a break.";
-            note.SetBounds(34, 148, 292, 48); note.ForeColor = Color.DimGray;
-            Button ok = new Button(); ok.Text = "OK"; ok.SetBounds(168, 202, 75, 28);
-            Button cancel = new Button(); cancel.Text = "Cancel"; cancel.DialogResult = DialogResult.Cancel; cancel.SetBounds(249, 202, 75, 28);
+            Button ok = new Button(); ok.Text = "OK"; ok.SetBounds(168, 124, 75, 28);
+            Button cancel = new Button(); cancel.Text = "Cancel"; cancel.DialogResult = DialogResult.Cancel; cancel.SetBounds(249, 124, 75, 28);
             double h = 0, lw = 0;
             ok.Click += delegate
             {
@@ -857,25 +840,25 @@ class ChartView : Control
                 f.DialogResult = DialogResult.OK;
             };
             f.AcceptButton = ok; f.CancelButton = cancel;
-            f.Controls.AddRange(new Control[] { l1, t1, l2, t2, cb, note, ok, cancel });
+            f.Controls.AddRange(new Control[] { l1, t1, l2, t2, ok, cancel });
             if (f.ShowDialog(FindForm()) != DialogResult.OK) return false;
-            hi = h; lo = lw; alert = cb.Checked;
+            hi = h; lo = lw;
             return true;
         }
     }
 
-    double pendHi, pendLo; bool pendAlert;
+    double pendHi, pendLo;
 
-    // Step 1: the window (high / low / alerts). Step 2: click the start candle on the chart.
+    // Step 1: the window (high / low). Step 2: click the start candle on the chart.
     public void CreateBox()
     {
         SetTool("cursor");
         double last = 0;
         lock (Bars) { if (Bars.Count > 0) last = Bars[Bars.Count - 1].C; }
         if (last <= 0 || Sym.Length == 0) { MessageBox.Show(FindForm(), "Waiting for chart data from the EA.", "Create box"); return; }
-        double hi, lo; bool al;
-        if (!AskBox("Create box", last * 1.002, last * 0.998, true, out hi, out lo, out al)) return;
-        pendHi = hi; pendLo = lo; pendAlert = al;
+        double hi, lo;
+        if (!AskBox("Create box", last * 1.002, last * 0.998, out hi, out lo)) return;
+        pendHi = hi; pendLo = lo;
         SetTool("boxstart");                                   // waits for the click on the start candle
     }
 
@@ -891,7 +874,7 @@ class ChartView : Control
         }
         Push();
         Drawing d = new Drawing();
-        d.Kind = "rect"; d.IsAlertBox = true; d.BoxAlert = pendAlert; d.Sym = Sym;
+        d.Kind = "rect"; d.IsAlertBox = true; d.Sym = Sym;
         d.T1 = startT - TfSec / 2.0;                           // the box starts at the left side of the clicked candle
         d.T2 = lastT + 20L * TfSec; d.P1 = pendHi; d.P2 = pendLo; d.ExtR = true;
         Draw.Add(d);
@@ -903,60 +886,24 @@ class ChartView : Control
 
     void EditBox(Drawing d)
     {
-        double hi, lo; bool al;
-        if (!AskBox("Edit box", Math.Max(d.P1, d.P2), Math.Min(d.P1, d.P2), d.BoxAlert, out hi, out lo, out al)) return;
+        double hi, lo;
+        if (!AskBox("Edit box", Math.Max(d.P1, d.P2), Math.Min(d.P1, d.P2), out hi, out lo)) return;
         Push();
-        d.P1 = hi; d.P2 = lo; d.BoxAlert = al; d.Armed = true; d.PrevIn = -1;
+        d.P1 = hi; d.P2 = lo;
         Commit();
     }
 
-    // Called on every tick. An alert box fires when price goes from INSIDE the box to OUTSIDE it, and only if the
-    // last CLOSED candle closed inside the box. After firing it re-arms once a new candle has closed inside again.
-    public void CheckBoxAlerts()
-    {
-        double lastT, closedT, closedC;
-        lock (Bars)
-        {
-            int n = Bars.Count;
-            if (n < 2) return;
-            lastT = Bars[n - 1].T; closedT = Bars[n - 2].T; closedC = Bars[n - 2].C;
-        }
-        foreach (Drawing d in Draw)
-        {
-            if (!d.IsAlertBox || !d.BoxAlert || d.Sym != Sym) continue;
-            double hi = Math.Max(d.P1, d.P2), lo = Math.Min(d.P1, d.P2);
-            double t1 = Math.Min(d.T1, d.T2), t2 = Math.Max(d.T1, d.T2);
-            bool inTime = (d.ExtL || lastT >= t1) && (d.ExtR || lastT <= t2 + TfSec);
-            bool inside = Bid >= lo && Bid <= hi;
-            bool closedInTime = (d.ExtL || closedT >= t1) && (d.ExtR || closedT <= t2);       // the candle belongs to the box
-            bool closedInside = closedInTime && closedC >= lo && closedC <= hi;
-            if (!inTime) { d.PrevIn = inside ? 1 : 0; continue; }
-            if (!d.Armed && closedT >= d.FiredBarT && closedInside && inside) d.Armed = true;
-            if (d.Armed && d.PrevIn == 1 && !inside && closedInside)
-            {
-                d.Armed = false; d.FiredBarT = lastT;
-                d.Glow = true;
-                d.Hidden = false;                       // a hidden box shows itself again
-                Commit();
-                if (Notify != null)
-                    Notify(string.Format(Inv, "{0} broke {1} the box {2} - {3}", Sym, Bid > hi ? "ABOVE" : "BELOW", hi.ToString("F" + Digits, Inv), lo.ToString("F" + Digits, Inv)));
-            }
-            d.PrevIn = inside ? 1 : 0;
-        }
-        RefreshPossible();
-    }
-
-    // Could this alert box still produce a break at the live bar? (alerts on, the live bar is inside its time span,
-    // the last closed candle closed inside it, and it is armed / will re-arm.)
+    // Could this box still break at the live bar? (the live bar is inside its time span and
+    // the last closed candle closed inside it.) Boxes never trigger anything themselves;
+    // this only drives the 'Possible breaks' filter in the Object Tree.
     bool BoxCanBreak(Drawing d, double lastT, double closedT, double closedC)
     {
-        if (!d.IsAlertBox || !d.BoxAlert) return false;
+        if (!d.IsAlertBox) return false;
         double hi = Math.Max(d.P1, d.P2), lo = Math.Min(d.P1, d.P2), t1 = Math.Min(d.T1, d.T2), t2 = Math.Max(d.T1, d.T2);
         bool liveInTime = (d.ExtL || lastT >= t1) && (d.ExtR || lastT <= t2 + TfSec);
         bool closedInTime = (d.ExtL || closedT >= t1) && (d.ExtR || closedT <= t2);
         bool closedInside = closedInTime && closedC >= lo && closedC <= hi;
-        bool armedOk = d.Armed || closedT >= d.FiredBarT;
-        return liveInTime && closedInside && armedOk;
+        return liveInTime && closedInside;
     }
 
     public bool RefreshPossible()
@@ -982,7 +929,7 @@ class ChartView : Control
     public int PossibleCount()
     {
         int c = 0;
-        foreach (Drawing d in Draw) if (d.IsAlertBox && d.BoxAlert && d.Sym == Sym && d.PossibleNow) c++;
+        foreach (Drawing d in Draw) if (d.IsAlertBox && d.Sym == Sym && d.PossibleNow) c++;
         return c;
     }
 
@@ -994,30 +941,6 @@ class ChartView : Control
         if (Sel != null && IsHidden(Sel)) Sel = null;
         if (Changed != null) Changed();
         Invalidate();
-    }
-
-    void Edges(Graphics g, Pen p, RectangleF r, bool left, bool right)
-    {
-        g.DrawLine(p, r.X, r.Y, r.Right, r.Y); g.DrawLine(p, r.X, r.Bottom, r.Right, r.Bottom);
-        if (left) g.DrawLine(p, r.X, r.Y, r.X, r.Bottom);
-        if (right) g.DrawLine(p, r.Right, r.Y, r.Right, r.Bottom);
-    }
-
-    void GlowFrame(Graphics g, RectangleF r, bool extL, bool extR)        // pulsing orange glow around the box frame
-    {
-        double s = 0.5 + 0.5 * Math.Sin(Environment.TickCount / 170.0);
-        float[] w = { 18f, 12f, 7f };
-        int[] a = { 30, 52, 86 };
-        SmoothingMode old = g.SmoothingMode;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        for (int i = 0; i < w.Length; i++)
-            using (Pen p = new Pen(Color.FromArgb((int)(a[i] * (0.55 + 0.9 * s)), 255, 171, 64), w[i]))
-            {
-                p.LineJoin = LineJoin.Round;
-                Edges(g, p, r, !extL, !extR);
-            }
-        using (Pen p = new Pen(Color.FromArgb(255, 214, 120), 2.5f)) Edges(g, p, r, !extL, !extR);
-        g.SmoothingMode = old;
     }
 
     // ---------- menus ----------
@@ -1060,10 +983,7 @@ class ChartView : Control
         });
         if (d.IsAlertBox)
         {
-            m.Items.Add("Edit high / low / alerts...", null, delegate { EditBox(d); });
-            m.Items.Add(d.BoxAlert ? "Turn alerts off" : "Turn alerts on", null,
-                delegate { Push(); d.BoxAlert = !d.BoxAlert; d.Armed = true; d.PrevIn = -1; Commit(); });
-            if (d.Glow) m.Items.Add("Stop glow", null, delegate { d.Glow = false; Commit(); });
+            m.Items.Add("Edit high / low...", null, delegate { EditBox(d); });
             m.Items.Add(new ToolStripSeparator());
         }
         if (d.Kind == "rect")
@@ -1276,7 +1196,7 @@ class SideBar : Control
     public event Action<string> Pick;
     static readonly string[] Keys = { "cursor", "trend", "ray", "hline", "vline", "rect", "fib", "vp", "cbox", "text", "-", "magnet", "lock", "hide", "trash" };
     static readonly string[] Tips = { "Cursor (Esc)", "Trend Line (Alt+T)", "Ray", "Horizontal Line (Alt+H)", "Vertical Line (Alt+V)",
-        "Rectangle (Alt+R)", "Fib Retracement (Alt+F)", "Fixed Range Volume Profile (Alt+P)", "Create Box (alert box)", "Text", "", "Magnet Mode", "Lock All Drawings", "Hide All Drawings", "Remove Drawings" };
+        "Rectangle (Alt+R)", "Fib Retracement (Alt+F)", "Fixed Range Volume Profile (Alt+P)", "Create Box", "Text", "", "Magnet Mode", "Lock All Drawings", "Hide All Drawings", "Remove Drawings" };
     readonly ToolTip tip = new ToolTip();
     int hover = -1;
     const int IW = 46, IH = 40;
@@ -1456,7 +1376,7 @@ class ObjectTree : Control
             g.DrawString("Object Tree", bold, tb, 14, 11);
             g.DrawLine(sep, 0, 39, Width, 39);
             g.DrawLine(acc, 12, 38, 98, 38);
-            // option strip: "Possible breaks" - auto-hides alert boxes that cannot break at the live bar
+            // option strip: "Possible breaks" - auto-hides Create Box boxes that cannot break at the live bar
             if (hoverOpt) using (SolidBrush ob = new SolidBrush(Color.FromArgb(25, 255, 255, 255))) g.FillRectangle(ob, 1, 40, Width - 1, HeadH - 41);
             bool on2 = Chart.PossibleOnly;
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1713,17 +1633,6 @@ class MainForm : Form
         };
         chart.ToolChanged += delegate { side.Tool = chart.Tool; side.Invalidate(); };
         chart.Changed += delegate { tree.Invalidate(); };
-        chart.Notify += delegate(string msg)
-        {
-            PlayAlert();
-            status.ForeColor = Color.Orange; status.Text = "ALERT: " + msg;
-            alertTimer.Stop(); alertTimer.Start();
-            bool anyHidden = false;
-            foreach (Drawing d in chart.Draw) if (d.Hidden && d.Sym == chart.Sym) anyHidden = true;
-            if (!anyHidden) { side.HideAll = false; side.Invalidate(); }       // the toolbar eye shows "visible" again
-        };
-        alertTimer.Interval = 12000;
-        alertTimer.Tick += delegate { alertTimer.Stop(); status.ForeColor = stOk ? Color.LimeGreen : Color.Orange; status.Text = stText; };
         KeyDown += delegate(object s, KeyEventArgs e)
         {
             if (symBox.Focused || tfBox.Focused || tzBox.Focused) return;
@@ -1752,26 +1661,10 @@ class MainForm : Form
     void UI(Action a) { if (IsHandleCreated) BeginInvoke(a); }
 
     bool stOk; string stText = "";
-    readonly System.Windows.Forms.Timer alertTimer = new System.Windows.Forms.Timer();
 
     void SetStatus(bool ok, string text)
     {
         UI(delegate { stOk = ok; stText = text; status.ForeColor = ok ? Color.LimeGreen : Color.Orange; status.Text = text; });
-    }
-
-    void PlayAlert()                       // three alert sounds in a row
-    {
-        int n = 1;
-        try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
-        System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
-        t.Interval = 450;
-        t.Tick += delegate
-        {
-            if (n >= 3) { t.Stop(); t.Dispose(); return; }
-            n++;
-            try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
-        };
-        t.Start();
     }
 
     void OnPick(object s, EventArgs e)
@@ -1912,7 +1805,7 @@ class MainForm : Form
             case "T":
                 chart.Bid = double.Parse(p[1], Inv);
                 chart.Ask = double.Parse(p[2], Inv);
-                UI(delegate { chart.CheckBoxAlerts(); });
+                UI(delegate { chart.RefreshPossible(); });   // keep 'Possible breaks' current; boxes never trigger
                 break;
         }
         chart.Dirty = true;
