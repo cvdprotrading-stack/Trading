@@ -1,0 +1,12 @@
+# Uploaded kits (extracted copy lives in MT5Chart_Kit/)
+*.zip
+
+# Windows / .NET build scratch
+bin/
+obj/
+*.pdb
+MT5Chart_error.txt
+
+# Local app data — never commit personal drawings/settings
+settings.txt
+drawings.txt
