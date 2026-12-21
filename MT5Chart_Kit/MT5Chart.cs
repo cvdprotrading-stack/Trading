@@ -155,6 +155,11 @@ class ChartView : Control
     readonly List<string> undo = new List<string>();
     static readonly string SavePath = Path.Combine(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MT5Chart"), "drawings.txt");
+    // Mirror file in MT5's shared Common folder: the BoxMirror EA on a second MT5 (same PC)
+    // reads it and draws the shown Create Box boxes there. See MT5/BoxMirror.mq5.
+    static readonly string MirrorPath =
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + "\\MetaQuotes\\Terminal\\Common\\Files\\MT5ChartBoxes.txt";
+    string mirrorCache;   // last content written to MirrorPath (null = not written yet)
 
     public ChartView()
     {
@@ -171,6 +176,7 @@ class ChartView : Control
                 foreach (string l in File.ReadAllLines(SavePath)) { Drawing d = Des(l.Trim()); if (d != null) Draw.Add(d); }
         }
         catch { }
+        WriteMirrorBoxes();   // clear any stale mirror file from a previous run until data arrives
     }
 
     // ---------- appearance ----------
@@ -914,7 +920,7 @@ class ChartView : Control
             ok = Bars.Count >= 2;
             if (ok) { lastT = Bars[Bars.Count - 1].T; closedT = Bars[Bars.Count - 2].T; closedC = Bars[Bars.Count - 2].C; }
         }
-        if (!ok) return false;
+        if (!ok) { WriteMirrorBoxes(); return false; }
         bool changed = false;
         foreach (Drawing d in Draw)
         {
@@ -923,7 +929,44 @@ class ChartView : Control
             if (p != d.PossibleNow) { d.PossibleNow = p; changed = true; }
         }
         if (changed) { Invalidate(); if (Changed != null) Changed(); }
+        WriteMirrorBoxes();
         return changed;
+    }
+
+    // Publish the Create Box boxes that are currently shown in the app to MT5's shared
+    // Common folder, for the BoxMirror EA on a second MT5 on the same PC. With 'Possible
+    // breaks' ticked that is exactly the possible-break boxes; unticked, the normally
+    // visible ones. The BoxMirror EA hides a box as soon as it leaves this file.
+    public void WriteMirrorBoxes()
+    {
+        StringBuilder sb = new StringBuilder();
+        bool haveBars;
+        lock (Bars) haveBars = Bars.Count >= 2;
+        if (haveBars)
+            foreach (Drawing d in Draw)
+            {
+                if (!d.IsAlertBox || d.Sym != Sym || IsHidden(d)) continue;
+                double hi = Math.Max(d.P1, d.P2), lo = Math.Min(d.P1, d.P2);
+                double t1 = Math.Min(d.T1, d.T2), t2 = Math.Max(d.T1, d.T2);
+                string title = "";
+                foreach (char c in d.Title) title += (c == '|' || c == '\n' || c == '\r' || c > 127) ? '?' : c;
+                sb.AppendLine(string.Format(Inv, "MBOX|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}", d.Id,
+                    d.Sym, t1.ToString("0", Inv), t2.ToString("0", Inv), hi.ToString("R", Inv), lo.ToString("R", Inv),
+                    d.ExtL ? "1" : "0", d.ExtR ? "1" : "0", title));
+            }
+        string content = sb.ToString();
+        if (content == mirrorCache) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(MirrorPath));
+            string tmp = MirrorPath + ".tmp";
+            File.WriteAllText(tmp, content);
+            if (File.Exists(MirrorPath)) File.Replace(tmp, MirrorPath, MirrorPath + ".bak");
+            else File.Move(tmp, MirrorPath);
+            try { File.Delete(MirrorPath + ".bak"); } catch { }
+            mirrorCache = content;
+        }
+        catch { }   // the mirror EA may briefly hold the file; the next refresh retries
     }
 
     public int PossibleCount()
@@ -1673,6 +1716,7 @@ class MainForm : Form
         lock (chart.Bars) chart.Bars.Clear();
         chart.Offset = 0; chart.AutoY = true;
         chart.Invalidate();
+        chart.RefreshPossible();   // clear/rebuild the second-MT5 mirror for the new symbol
         Send("SUB|" + symBox.SelectedItem + "|" + tfBox.SelectedItem);
     }
 

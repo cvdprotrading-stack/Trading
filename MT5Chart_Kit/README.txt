@@ -82,6 +82,24 @@ POSSIBLE BREAKS (Object Tree)
   Plain rectangles and other drawings are not touched.
   Untick it and every box goes back to the way you had it (your own eye / hide settings).
 
+MIRROR TO A SECOND MT5 (same PC)
+  Create Box boxes that are shown in the app are also drawn, live, on a second MT5 terminal
+  on the same PC. The app publishes them to MT5's shared Common folder:
+    %APPDATA%\MetaQuotes\Terminal\Common\Files\MT5ChartBoxes.txt
+  While "Possible breaks" is ticked, exactly the possible-break boxes are mirrored; unticked,
+  the normally visible boxes are. When a box hides in the app it hides on the second MT5 too,
+  and when it shows again it comes back there.
+  Setup: copy MT5\BoxMirror.mq5 into the second MT5's MQL5\Experts, compile (F7), attach it to
+  a chart with the same symbol name as in the app (e.g. XAUUSD on both). Keep MT5Chart running.
+  EA menu (Inputs):
+    InpUpPriceChange     added to the box high on that chart (0 = unchanged)
+    InpDownPriceChange   subtracted from the box low on that chart (0 = unchanged)
+    InpMirrorSymbol      blank = this chart's symbol (type the app's symbol name only if different)
+    InpShowLabel, InpBoxColor, InpLabelColor, InpFileName, InpTimerMs   as labeled there
+  Each mirrored box carries a label with the price change still needed to break it on that MT5:
+  UP = distance from that MT5's bid up to the (adjusted) high, DN = distance down to the low.
+  Removing the BoxMirror EA removes its mirrored boxes.
+
 SHORTCUTS
   Alt+T Trend Line   Alt+H Horizontal Line   Alt+V Vertical Line
   Alt+R Rectangle    Alt+F Fib Retracement    Alt+P Fixed Range Volume Profile

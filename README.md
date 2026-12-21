@@ -12,11 +12,12 @@ fed live candles by an MT5 Expert Advisor over a local TCP socket.
 ```
 MT5Chart_Kit/
   MT5Chart.exe        Prebuilt app (Windows, double-click to run)
-  MT5Chart.cs         Full source — single-file WinForms app (~1,840 lines)
+  MT5Chart.cs         Full source — single-file WinForms app (~1,890 lines)
   build.bat           Rebuilds MT5Chart.exe with csc.exe from .NET Framework 4
   README.txt          Original kit readme: full usage, tools, shortcuts, Create Box boxes
   MT5/
     ChartFeed.mq5     EA (v1.20) that streams candles to the app
+    BoxMirror.mq5     EA for a second MT5 (same PC): mirrors shown Create Box boxes onto its chart
 ```
 
 Start with [`MT5Chart_Kit/README.txt`](MT5Chart_Kit/README.txt) for setup and
@@ -55,6 +56,15 @@ If Windows SmartScreen warns about the bundled exe, either unblock the file
   - App → EA: `SUB|symbol|timeframe`, `PROF|id|symbol|tfSec|from|to`.
 - Volume profiles use lower-timeframe data from the EA (first of
   M1, M5, M15, M30, H1, H4, D1 with under 5,000 bars in the range), like TradingView.
+- **Mirror to a second MT5 (same PC):** the app publishes its currently shown
+  Create Box boxes to MT5's shared Common folder
+  (`%APPDATA%\MetaQuotes\Terminal\Common\Files\MT5ChartBoxes.txt`). The
+  `BoxMirror` EA on a second terminal (same symbol name) draws them live as
+  rectangles with an `UP … DN …` label of the price change still needed to break,
+  shifted by the EA-menu inputs `InpUpPriceChange` (added to the high) and
+  `InpDownPriceChange` (subtracted from the low). When a box hides in the app it
+  leaves the file and is deleted on the second MT5 too. With *Possible breaks*
+  ticked, only possible-break boxes mirror.
 - User data stays local: settings and drawings in
   `%APPDATA%\MT5Chart\settings.txt` / `drawings.txt`; errors also go to
   `%TEMP%\MT5Chart_error.txt`.
@@ -66,14 +76,15 @@ If Windows SmartScreen warns about the bundled exe, either unblock the file
   to loopback only, file writes limited to the paths above.
 - Bundled `MT5Chart.exe` is a .NET (WinForms) binary whose UI strings match
   the source as delivered (e.g. “Waiting for EA…”, “Create Box”, “Possible breaks”).
-  Note: the trigger (alert firing) was later removed from the source — the bundled
-  exe predates that change, so rebuild with `build.bat` to get current behavior.
+  Note: the trigger (alert firing) was later removed from the source and the
+  second-MT5 mirror was added afterwards — the bundled exe predates both changes,
+  so rebuild with `build.bat` to get current behavior.
   Old `drawings.txt` files still load; boxes saved with alerts off now simply take
   part in Possible breaks like every Create Box.
 - SHA-256:
   - zip: `18e5b6e62c8a02187e33d393903d4f9fdee947284a3cd9c2fe4a32afa91ab72a`
   - `MT5Chart.exe`: `2bd4845b6fcc582a9d0403f051f9565b5153e9c429ee0f7e0f48ad63066b5f00`
-  - `MT5Chart.cs`: `e1ea154a22d25f040862c9c5f212d72b9b2f4e5fa1c0b699ce89b71ff72368ff`
+  - `MT5Chart.cs`: `3f177b629e887d1ac24e414e7ea82893336f52bf6131f8947adf2d0519ef07f7`
 
 Note: this is a Windows-only WinForms + MT5 project, so it cannot be built or
 run in a Linux sandbox — build/verify on Windows with `build.bat` and MT5.
